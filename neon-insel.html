@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#10152b">
+<title>Neon Insel – Der Kristall-Run</title>
+<style>
+:root{color-scheme:dark;--cyan:#62f4e8;--pink:#ff62b7;--ink:#10152b}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--ink);font-family:ui-rounded,system-ui,-apple-system,Segoe UI,sans-serif;color:white;touch-action:none}
+#wrap{position:relative;width:100%;height:100%;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse at 50% 20%,#26346b 0,#11172f 55%,#090d1d 100%)}
+canvas{display:block;width:100%;height:100%;max-width:1100px;max-height:760px;object-fit:contain}
+.panel{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:20px;background:linear-gradient(180deg,rgba(8,12,30,.25),rgba(8,12,30,.8))}
+.card{width:min(480px,100%);padding:26px 22px;border:1px solid rgba(98,244,232,.35);border-radius:26px;background:rgba(15,22,49,.92);box-shadow:0 20px 70px #0009;text-align:center;backdrop-filter:blur(12px)}
+.logo{font-size:clamp(34px,9vw,54px);font-weight:1000;line-height:.95;letter-spacing:-2px;color:var(--cyan);text-shadow:0 0 24px #62f4e877}
+.sub{color:#c6d1f6;margin:13px 0 20px;font-size:15px;line-height:1.5}
+button{border:0;border-radius:16px;padding:14px 22px;font:800 16px inherit;color:#071523;background:linear-gradient(135deg,#62f4e8,#a0ffb4);box-shadow:0 7px 0 #278b91;cursor:pointer}
+button:active{transform:translateY(3px);box-shadow:0 4px 0 #278b91}
+.small{font-size:12px;color:#8f9dc9;margin-top:16px}
+#hud{position:absolute;top:max(12px,env(safe-area-inset-top));left:0;right:0;display:flex;justify-content:space-between;align-items:center;padding:0 16px;pointer-events:none;font-weight:850;text-shadow:0 2px 6px #000}
+.pill{background:#101a3dcc;border:1px solid #ffffff25;border-radius:14px;padding:8px 12px;font-size:14px}
+#controls{position:absolute;bottom:max(18px,env(safe-area-inset-bottom));left:0;right:0;display:flex;justify-content:space-between;padding:0 22px;pointer-events:none}
+.pad{display:flex;gap:12px}.ctrl{pointer-events:auto;width:64px;height:64px;border-radius:20px;background:#d9faff26;border:1px solid #bafaff66;color:white;font-size:25px;box-shadow:inset 0 0 18px #62f4e822;touch-action:none;user-select:none}
+#jump{width:78px;height:78px;border-radius:50%;font-size:14px;background:#ff62b744;border-color:#ff9bd5}
+.hidden{display:none!important}
+@media(min-width:700px){#controls{max-width:900px;margin:auto}.ctrl{width:72px;height:72px}}
+</style>
+</head>
+<body>
+<div id="wrap">
+<canvas id="game" aria-label="Neon Insel Spiel"></canvas>
+<div id="hud" class="hidden"><div class="pill">💎 <span id="score">0</span></div><div class="pill">BEST 🏆 <span id="best">0</span></div><div class="pill">INSEL <span id="level">1</span></div></div>
+<div id="controls" class="hidden">
+ <div class="pad"><button class="ctrl" id="left" aria-label="Links">◀</button><button class="ctrl" id="right" aria-label="Rechts">▶</button></div>
+ <button class="ctrl" id="jump">SPRING</button>
+</div>
+<div class="panel" id="menu"><div class="card">
+ <div class="logo">NEON<br>INSEL</div>
+ <div class="sub">Der Kristall-Run ✨<br>Spring über schwebende Inseln, sammle Kristalle und weiche den frechen Bot-Drohnen aus. Wie weit schaffst du es?</div>
+ <button id="start">AB AUF DIE INSEL</button>
+ <div class="small">Steuerung: ◀ ▶ bewegen · SPRING hüpfen<br>Funktioniert direkt im iPhone-Browser – kostenlos.</div>
+</div></div>
+<div class="panel hidden" id="over"><div class="card">
+ <div class="logo" style="font-size:42px">RUN<br>VORBEI!</div>
+ <div class="sub" id="result">Du hast Kristalle gesammelt.</div>
+ <button id="again">NOCH EIN RUN</button>
+ <div class="small">Tipp: Springe früh genug und lande mittig auf den Plattformen.</div>
+</div></div>
+</div>
+<script>
+(()=>{
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const $=id=>document.getElementById(id);
+let W=900,H=600,scale=1,raf=0,playing=false,score=0,best=+(localStorage.getItem('neonBest')||0),level=1,camera=0,frame=0;
+let player,platforms,crystals,bots,particles,keys={left:false,right:false},last=0;
+$('best').textContent=best;
+function resize(){const d=Math.min(devicePixelRatio||1,2);W=Math.max(320,Math.min(1100,innerWidth));H=Math.max(420,Math.min(760,innerHeight));canvas.width=Math.floor(W*d);canvas.height=Math.floor(H*d);canvas.style.width=W+'px';canvas.style.height=H+'px';ctx.setTransform(d,0,0,d,0,0)}
+addEventListener('resize',resize);resize();
+function platform(x,y,w){return{x,y,w,h:18}}
+function reset(){
+ score=0;level=1;camera=0;frame=0;player={x:W*.18,y:H*.58,vx:0,vy:0,w:30,h:42,on:false,inv:0};
+ platforms=[platform(-30,H*.78, W*.48),platform(W*.58,H*.66,W*.28),platform(W*.98,H*.53,W*.27),platform(W*1.43,H*.66,W*.3)];
+ crystals=[];bots=[];particles=[];
+ for(let i=0;i<platforms.length;i++)spawnOn(platforms[i],i);
+ $('score').textContent=0;$('level').textContent=1;$('best').textContent=best;
+}
+function spawnOn(p,i){if(i>0)crystals.push({x:p.x+p.w*.5,y:p.y-35,r:10,taken:false});if(i>1&&i%3===0)bots.push({x:p.x+p.w*.65,y:p.y-26,base:p.x+p.w*.65,dir:1})}
+function makeAhead(){let far=Math.max(...platforms.map(p=>p.x+p.w));while(far<W+camera+500){let gap=75+Math.random()*65,w=125+Math.random()*110,y=H*(.48+Math.random()*.25);let p=platform(far+gap,y,w);platforms.push(p);spawnOn(p,platforms.length);far=p.x+p.w}}
+function burst(x,y,color){for(let i=0;i<9;i++)particles.push({x,y,vx:(Math.random()-.5)*5,vy:(Math.random()-.7)*5,life:25,color})}
+function start(){reset();playing=true;$('menu').classList.add('hidden');$('over').classList.add('hidden');$('hud').classList.remove('hidden');$('controls').classList.remove('hidden');last=performance.now();cancelAnimationFrame(raf);raf=requestAnimationFrame(loop)}
+function end(){playing=false;$('controls').classList.add('hidden');$('over').classList.remove('hidden');$('result').textContent=`Du hast ${score} Kristalle gesammelt und Insel ${level} erreicht.`}
+function update(dt){
+ frame++;let speed=4.8+Math.min(level*.12,2);
+ player.vx=(keys.right?speed:0)-(keys.left?speed:0);player.x+=player.vx*dt;
+ player.vy+=.48*dt;player.y+=player.vy*dt;player.on=false;
+ let worldX=player.x+camera;
+ for(const p of platforms){let px=p.x-camera;if(player.vy>=0&&player.x+player.w>px&&player.x<px+p.w&&player.y+player.h>=p.y&&player.y+player.h<=p.y+player.vy*dt+13){player.y=p.y-player.h;player.vy=0;player.on=true}}
+ if(player.x>W*.58)camera+=(player.x-W*.58)*.08;
+ if(player.x<0)player.x=0;
+ if(player.y>H+70||player.x+camera<camera-80)end();
+ for(const c of crystals){if(!c.taken&&Math.hypot(player.x+player.w/2-(c.x-camera),player.y+player.h/2-c.y)<30){c.taken=true;score++;$('score').textContent=score;burst(c.x-camera,c.y,'#62f4e8');if(score%8===0){level++;$('level').textContent=level}}}
+ for(const b of bots){b.x+=b.dir*1.25*dt;if(Math.abs(b.x-b.base)>42)b.dir*=-1;let bx=b.x-camera;if(player.inv<=0&&Math.abs(player.x+15-bx)<25&&Math.abs(player.y+20-b.y)<28){player.inv=75;player.vy=-7;burst(bx,b.y,'#ff62b7')}}
+ if(player.inv>0)player.inv--;
+ platforms=platforms.filter(p=>p.x+p.w>camera-180);crystals=crystals.filter(c=>!c.taken&&c.x>camera-100);bots=bots.filter(b=>b.x>camera-100);makeAhead();
+ particles.forEach(p=>{p.x+=p.vx;p.y+=p.vy;p.life--});particles=particles.filter(p=>p.life>0);
+ if(score>best){best=score;localStorage.setItem('neonBest',best);$('best').textContent=best}
+}
+function draw(){
+ let g=ctx;g.clearRect(0,0,W,H);
+ let grad=g.createLinearGradient(0,0,0,H);grad.addColorStop(0,'#192653');grad.addColorStop(1,'#101329');g.fillStyle=grad;g.fillRect(0,0,W,H);
+ // stars and distant neon skyline
+ for(let i=0;i<75;i++){let x=((i*137-camera*.12)%(W+40)+W+40)%(W+40),y=(i*71)%Math.max(1,H*.55);g.fillStyle=i%4?'#b8d5ff88':'#62f4e8aa';g.fillRect(x,y,2,2)}
+ for(let i=0;i<12;i++){let x=i*100-(camera*.22%100),h=65+(i*37%100);g.fillStyle='#283666';g.fillRect(x,H*.78-h,62,h);g.fillStyle='#62f4e833';for(let j=0;j<4;j++)g.fillRect(x+10+j*12,H*.78-h+15,4,5)}
+ // floating platforms
+ for(const p of platforms){let x=p.x-camera;if(x>W+20||x+p.w<-20)continue;g.fillStyle='#334a7e';g.beginPath();g.roundRect(x,p.y,p.w,p.h,8);g.fill();g.fillStyle='#62f4e8';g.fillRect(x+5,p.y,p.w-10,4);g.fillStyle='#17264c';g.beginPath();g.moveTo(x+12,p.y+18);g.lineTo(x+p.w-12,p.y+18);g.lineTo(x+p.w-30,p.y+35);g.lineTo(x+28,p.y+35);g.closePath();g.fill()}
+ for(const c of crystals){let x=c.x-camera;if(x<-20||x>W+20)continue;g.save();g.translate(x,c.y);g.rotate(frame*.04);g.shadowColor='#62f4e8';g.shadowBlur=18;g.fillStyle='#a1fff1';g.beginPath();g.moveTo(0,-12);g.lineTo(10,0);g.lineTo(0,12);g.lineTo(-10,0);g.closePath();g.fill();g.restore()}
+ for(const b of bots){let x=b.x-camera;g.fillStyle='#ff62b7';g.shadowColor='#ff62b7';g.shadowBlur=12;g.beginPath();g.roundRect(x-14,b.y-13,28,25,9);g.fill();g.shadowBlur=0;g.fillStyle='#17213e';g.fillRect(x-7,b.y-4,4,4);g.fillRect(x+3,b.y-4,4,4)}
+ // player character
+ let blink=player.inv>0&&Math.floor(frame/5)%2===0;
+ if(!blink){let x=player.x,y=player.y;g.save();g.shadowColor='#62f4e8';g.shadowBlur=16;g.fillStyle='#62f4e8';g.beginPath();g.roundRect(x+4,y+12,23,29,8);g.fill();g.fillStyle='#f7c6a5';g.beginPath();g.arc(x+15,y+9,12,0,Math.PI*2);g.fill();g.fillStyle='#26305b';g.fillRect(x+8,y+7,5,3);g.fillRect(x+18,y+7,5,3);g.fillStyle='#ff62b7';g.fillRect(x+4,y+35,10,7);g.fillRect(x+18,y+35,10,7);g.restore()}
+ for(const p of particles){g.globalAlpha=p.life/25;g.fillStyle=p.color;g.beginPath();g.arc(p.x,p.y,3,0,Math.PI*2);g.fill()}g.globalAlpha=1;
+}
+function loop(t){if(!playing)return;let dt=Math.min(1.7,(t-last)/16.67);last=t;update(dt);draw();if(playing)raf=requestAnimationFrame(loop)}
+function jump(){if(playing&&player.on){player.vy=-11.8;player.on=false}}
+$('start').onclick=start;$('again').onclick=start;
+function bind(id,k){let el=$(id);const down=e=>{e.preventDefault();keys[k]=true};const up=e=>{e.preventDefault();keys[k]=false};el.addEventListener('pointerdown',down);['pointerup','pointercancel','pointerleave'].forEach(ev=>el.addEventListener(ev,up))}
+bind('left','left');bind('right','right');$('jump').addEventListener('pointerdown',e=>{e.preventDefault();jump()});
+addEventListener('keydown',e=>{if(e.key==='ArrowLeft'||e.key==='a')keys.left=true;if(e.key==='ArrowRight'||e.key==='d')keys.right=true;if(e.key===' '||e.key==='ArrowUp')jump()});
+addEventListener('keyup',e=>{if(e.key==='ArrowLeft'||e.key==='a')keys.left=false;if(e.key==='ArrowRight'||e.key==='d')keys.right=false});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){keys.left=false;keys.right=false}});
+draw();
+})();
+</script>
+</body></html>
